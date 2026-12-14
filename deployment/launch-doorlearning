@@ -1,0 +1,27 @@
+#!/bin/bash
+# 快捷方式只启动现有构建产物，不自动编译，也不使用sudo运行界面。
+set -u # 未定义变量视为错误，减少路径拼写错误被忽略的情况。
+project=/home/vncuser/Desktop/AnfangUI/DoorLearning # 使用正在维护的项目目录。
+binary=/home/vncuser/Desktop/AnfangUI/build-DoorLearning-Desktop-Debug/DoorLearning # 与Qt Creator当前构建目录一致。
+data_dir="${DOORLEARNING_DATA_DIR:-$HOME/.local/share/DoorLearning}" # 与应用默认数据目录一致。
+report_error() { # 桌面启动没有终端，因此用消息框给出失败原因。
+    zenity --error --title="人脸门禁启动失败" --text="$1" 2>/dev/null || true # 消息框失败也不掩盖原始启动失败。
+} # 错误提示函数结束。
+if [[ ! -x "$binary" ]]; then # 没有可执行文件时不能启动旧版程序顶替。
+    report_error "未找到DoorLearning程序，请先在Qt Creator构建：$binary" # 明确指出所需构建产物。
+    exit 1 # 非零状态表示启动失败。
+fi # 可执行文件检查结束。
+newer_source=$(find "$project" -maxdepth 1 -type f \( -name '*.cpp' -o -name '*.h' -o -name 'CMakeLists.txt' \) -newer "$binary" -print -quit) # 识别尚未重新构建的源码更新。
+if [[ -n "$newer_source" ]]; then # 不让桌面图标静默启动旧二进制。
+    report_error "源码已更新，请先在Qt Creator重新构建DoorLearning，再点击此图标。" # 用户负责构建与运行验证。
+    exit 1 # 保留旧产物但不把它当作新代码运行。
+fi # 构建时间检查结束。
+mkdir -p "$data_dir/startup" || { report_error "无法创建启动日志目录：$data_dir/startup"; exit 1; } # 不可写时明确报告。
+log="$data_dir/startup/launch-$(date +%Y%m%d-%H%M%S)-$$.txt" # 每次启动使用独立日志，避免覆盖故障记录。
+cd "$project" || { report_error "无法进入项目目录：$project"; exit 1; } # 固定工作目录，避免依赖桌面进程的当前目录。
+"$binary" >"$log" 2>&1 # 启动GUI并收集控制台输出；单实例由应用入口文件锁保证。
+result=$? # 保存真实退出码，不能被后续消息框覆盖。
+if (( result != 0 )); then # 异常退出时提示日志位置，方便用户定位。
+    report_error "DoorLearning退出，状态码：$result。启动日志：$log" # 正常退出不弹额外窗口。
+fi # 异常退出提示结束。
+exit "$result" # 将退出结果传回桌面启动器。

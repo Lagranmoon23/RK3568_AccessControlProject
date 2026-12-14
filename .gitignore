@@ -1,0 +1,35 @@
+# Qt Creator and build outputs
+*.user
+*.user.*
+.vscode/
+build/
+build-*/
+CMakeFiles/
+CMakeCache.txt
+__pycache__/
+*.pyc
+*.bak
+
+# Board state, reports and biometric data
+*.db
+*.db-*
+*.sqlite*
+*.dat
+*.log
+*.csv
+*.bin
+*.pem
+*.key
+.env
+performance-tests/
+datasets/
+templates/
+
+# Local model weights and archives
+*.rknn
+*.onnx
+*.pt
+*.pth
+*.zip
+*.tgz
+*.tar.gz

@@ -1,0 +1,6 @@
+# SPI 设备节点由 udev 设置权限；video 组包含当前 vncuser。
+ACTION=="add|change", SUBSYSTEM=="spidev", KERNEL=="spidev3.0", OWNER="root", GROUP="video", MODE="0660"
+# LED 属性是 sysfs 文件，不能依靠上面的 MODE 配置，调用短小权限脚本处理。
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="gpio4c4", RUN+="/usr/local/sbin/doorlearning-device-permissions --led"
+# 某些内核会为新导出的 PWM 通道发出事件；没有事件时由开机服务负责补齐。
+ACTION=="add|change", SUBSYSTEM=="pwm", KERNEL=="pwm0", RUN+="/usr/local/sbin/doorlearning-device-permissions --pwm"

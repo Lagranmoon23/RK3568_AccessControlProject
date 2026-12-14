@@ -1,0 +1,72 @@
+#!/bin/bash
+set -euo pipefail # 任一权限修改失败即报错，不把部分成功误认为全部完成。
+mode="${1:---boot}" # 开机模式等待节点出现，udev 模式只处理本次设备事件。
+if [ "$(id -u)" -ne 0 ]; then # 修改系统设备权限需要管理员身份。
+    echo "请通过 sudo 或 systemd 运行权限配置脚本。" >&2 # 明确说明权限不足原因。
+    exit 1 # 非管理员不继续处理。
+fi # 身份检查结束。
+getent group video >/dev/null # 设备权限交给已有 video 组，找不到该组就停止。
+spi=/dev/spidev3.0 # 与当前 RFIDReader 默认使用的 SPI 设备一致。
+led=/sys/class/leds/gpio4c4/brightness # 与当前 RC522 的 Pin 27 片选接口一致。
+pwm="" # 后续通过硬件地址寻找 PWM3，避免操作其他 PWM 控制器。
+find_pwm() { # 仅解析目录，不导出通道或改变 PWM 参数。
+    local chip # 控制器路径变量仅在函数内使用。
+    pwm="" # 每次重新查找，允许开机时节点稍后出现。
+    for chip in /sys/devices/platform/fdd70030.pwm/pwm/pwmchip*; do # 只匹配板卡已确认的 PWM3 硬件地址。
+        [ -d "$chip" ] || continue # 通配符未匹配目录时跳过。
+        if [ -n "$pwm" ]; then # 多个控制器匹配属于异常，避免选错设备。
+            echo "PWM3 控制器不唯一，停止权限配置。" >&2 # 报告实际设备布局异常。
+            return 1 # 不对未知目标修改权限。
+        fi # 唯一性检查结束。
+        pwm="$chip/pwm0" # 通道沿用旧初始化服务导出的 pwm0。
+    done # 控制器查找结束。
+} # PWM 定位函数结束。
+set_access() { # 给项目所需的单个接口配置组权限。
+    local path="$1" # 将完整路径保存在局部变量中，避免未引用展开。
+    chown root:video "$path" # 保留 root 所有权，通过 video 组授予普通账号访问。
+    chmod 0660 "$path" # 仅所有者和 video 组可读写，不开放给其他用户。
+    echo "权限已配置：$path -> root:video 0660" # 输出具体处理对象供用户判断生效。
+} # 单接口权限函数结束。
+case "$mode" in # 根据启动来源选择需要处理的节点。
+    --boot) # 开机服务等待旧 PWM 初始化完成，再统一设置权限。
+        for ((attempt=0; attempt<40; ++attempt)); do # 最多等待十秒，避免设备缺失时长期阻塞启动。
+            find_pwm # 每轮重新定位可能刚创建的 PWM 节点。
+            if [ -e "$spi" ] && [ -e "$led" ] && [ -n "$pwm" ] && [ -e "$pwm/period" ] && [ -e "$pwm/duty_cycle" ] && [ -e "$pwm/enable" ]; then # 需要的五个接口都出现才能完成开机配置。
+                break # 节点已准备好，无需继续等待。
+            fi # 完整性判断结束。
+            sleep 0.25 # 只在开机权限服务等待设备，不在 Qt 或 udev 中阻塞。
+        done # 有限等待结束。
+        if [ ! -e "$spi" ] || [ ! -e "$led" ] || [ -z "$pwm" ] || [ ! -e "$pwm/period" ] || [ ! -e "$pwm/duty_cycle" ] || [ ! -e "$pwm/enable" ]; then # 缺少设备时不能报告成功。
+            echo "设备节点不完整，请检查 SPI3、gpio4c4 和 rk3568-servo-pwm.service；脚本不会自动导出 PWM。" >&2 # 提示旧服务负责导出与初始化。
+            exit 1 # 让 systemctl 显示服务失败，方便排查。
+        fi # 设备检查结束。
+        set_access "$spi" # 允许 video 组访问 RC522 SPI。
+        set_access "$led" # 允许 video 组控制片选。
+        for name in period duty_cycle enable; do # 覆盖 Servo 类使用的三个可写接口。
+            set_access "$pwm/$name" # 逐个设置，包含旧服务遗漏的 period。
+        done # PWM 权限配置结束。
+        ;; # 开机模式结束。
+    --existing) # 安装时只处理已经存在的接口，不等待或启动旧硬件服务。
+        find_pwm # 根据硬件地址定位当前 PWM3。
+        paths=("$spi" "$led") # 先加入固定的 SPI 与片选接口。
+        if [ -n "$pwm" ]; then paths+=("$pwm/period" "$pwm/duty_cycle" "$pwm/enable"); fi # 只有定位成功才加入 PWM 属性。
+        for path in "${paths[@]}"; do # 处理当前已经存在的所有目标。
+            if [ -e "$path" ]; then set_access "$path"; else echo "暂未出现，开机时再处理：$path"; fi # 不通过创建硬件节点来伪造就绪状态。
+        done # 当前节点处理结束。
+        ;; # 安装即时权限模式结束。
+    --led) # udev 通知片选节点创建后调用。
+        if [ -e "$led" ]; then set_access "$led"; fi # 仅修改文件权限，不写 GPIO 值。
+        ;; # LED 节点事件处理结束。
+    --pwm) # udev 通知 PWM 通道创建后调用。
+        find_pwm # 仍然限制为 fdd70030.pwm，避免影响其他 PWM。
+        if [ -n "$pwm" ]; then # 控制器存在时逐个检查已生成的属性。
+            for name in period duty_cycle enable; do # 未出现的属性交给开机服务后续补齐。
+                if [ -e "$pwm/$name" ]; then set_access "$pwm/$name"; fi # 只做 chown/chmod，不修改输出信号。
+            done # PWM 通道事件处理结束。
+        fi # 控制器存在性检查结束。
+        ;; # PWM 模式结束。
+    *) # 拒绝未定义参数，避免拼写错误被忽略。
+        echo "用法：$0 --boot|--existing|--led|--pwm" >&2 # 显示支持的调用方式。
+        exit 2 # 以参数错误退出。
+        ;; # 参数错误处理结束。
+esac # 所有权限处理分支结束。

@@ -1,0 +1,22 @@
+# 复用原桌面文件名，覆盖旧的人脸门禁入口而不新增重复图标。
+[Desktop Entry]
+# 使用通用桌面快捷方式格式。
+Version=1.0
+# 这是可执行应用入口。
+Type=Application
+# 保留用户熟悉的桌面名称。
+Name=人脸门禁
+# 说明这是当前DoorLearning项目。
+Comment=DoorLearning智能门禁
+# 固定指向本项目启动脚本，不再启动早期face_live_qt。
+Exec=/home/vncuser/Desktop/AnfangUI/DoorLearning/deployment/launch-doorlearning
+# 工作目录与正在维护的项目一致。
+Path=/home/vncuser/Desktop/AnfangUI/DoorLearning
+# 复用已有的人脸核身图标，不更改主界面图标资源。
+Icon=/home/vncuser/Desktop/intelligent-door-lock-project-master/Software/SmartLock/icon/人脸核身.png
+# 输出写入启动日志，不额外打开终端。
+Terminal=false
+# 使用工具类分类。
+Categories=Utility;
+# 不要求应用实现桌面启动通知协议。
+StartupNotify=false

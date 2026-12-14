@@ -1,0 +1,22 @@
+# 服务说明和启动依赖放在 Unit 区域。
+[Unit]
+# 本服务只配置读写权限，不输出舵机动作。
+Description=DoorLearning SPI GPIO PWM access permissions
+# 旧服务负责导出 PWM；本服务在其之后补齐 period 等权限。
+After=systemd-udev-trigger.service rk3568-servo-pwm.service
+# 尽量在图形登录启动前完成权限配置，减少 GUI 提前访问的机会。
+Before=display-manager.service
+# 服务执行方式放在 Service 区域。
+[Service]
+# 一次性执行，成功后保留状态，方便 systemctl 查看。
+Type=oneshot
+# 按已确认的硬件地址定位 PWM，等待所需节点出现。
+ExecStart=/usr/local/sbin/doorlearning-device-permissions --boot
+# 最长执行二十秒，脚本本身的等待上限为十秒。
+TimeoutStartSec=20
+# 成功配置后保持 active (exited) 状态。
+RemainAfterExit=yes
+# 开机启用方式放在 Install 区域。
+[Install]
+# 纳入普通多用户启动流程，无需打开 Qt 程序才能运行。
+WantedBy=multi-user.target
